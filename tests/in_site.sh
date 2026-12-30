@@ -5,8 +5,10 @@ cd ~
 cp -r /src/plugins/security_txt local/lib/python3/cmk_addons/plugins/
 chmod 755 local/lib/python3/cmk_addons/plugins/security_txt/libexec/check_security_txt
 echo "== package"
-mkp template security_txt
-M=$(find -L tmp var -name "security_txt.manifest*" -type f 2>/dev/null | head -1); echo "manifest: $M"
+# Some Checkmk versions print the template, others write it to a file.
+mkp template security_txt > tmp/security_txt.printed
+M=$(find -L tmp/check_mk -name "security_txt.manifest*" -type f 2>/dev/null | head -1)
+M=${M:-tmp/security_txt.printed}; echo "manifest: $M"
 python3 /src/package.py "$M" /src/DESCRIPTION.txt
 mkp package "$M"
 mkp list
