@@ -6,8 +6,9 @@ cp -r /src/plugins/security_txt local/lib/python3/cmk_addons/plugins/
 chmod 755 local/lib/python3/cmk_addons/plugins/security_txt/libexec/check_security_txt
 echo "== package"
 mkp template security_txt
-python3 /src/package.py tmp/check_mk/security_txt.manifest.temp /src/DESCRIPTION.txt
-mkp package tmp/check_mk/security_txt.manifest.temp
+M=$(find -L tmp var -name "security_txt.manifest*" -type f 2>/dev/null | head -1); echo "manifest: $M"
+python3 /src/package.py "$M" /src/DESCRIPTION.txt
+mkp package "$M"
 mkp list
 cp var/check_mk/packages_local/security_txt-1.0.0.mkp /out/
 echo "== reinstall from the file"
