@@ -1,0 +1,13 @@
+Active check for the security.txt file (RFC 9116) of a web site.
+
+It reads https://<host>/.well-known/security.txt and reports:
+- CRIT if the file cannot be read, has expired, or lacks the Contact or Expires field
+- WARN or CRIT if the file expires soon (default: 30 and 7 days)
+- WARN for a wrong content type, addresses without https, repeated fields, broken lines or a Canonical field that does not list the checked address
+
+The state for a missing file can be set in the rule. The remaining time is stored as a metric. Files with an OpenPGP cleartext signature are read, but the signature is not verified.
+
+Set it up under Setup > Services > HTTP, TCP, Email, ... > "Check security.txt of a web site". No agent and no extra Python modules are needed.
+
+Source and tests: https://github.com/ello-lithuania/checkmk-security-txt
+Written with the help of AI (Claude) and tested automatically on Checkmk 2.4 and 2.5.

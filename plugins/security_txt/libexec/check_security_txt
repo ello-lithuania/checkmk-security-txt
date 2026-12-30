@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 kokybiskasvetaine.lt
+# License: GNU General Public License v2
+"""Active check: is the security.txt (RFC 9116) of a web site present, valid and not expired?"""
+
+import argparse
+import datetime as dt
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+OK, WARN, CRIT, UNKNOWN = 0, 1, 2, 3
+MARK = {OK: "", WARN: " (!)", CRIT: " (!!)", UNKNOWN: " (?)"}
+SEVERITY = {OK: 0, WARN: 1, UNKNOWN: 2, CRIT: 3}
+DAY = 86400
+MAX_BYTES = 128 * 1024
+WELL_KNOWN = "/.well-known/security.txt"
+ONLY_ONCE = ("expires", "preferred-languages")
+URI_FIELDS = ("acknowledgments", "canonical", "contact", "encryption", "hiring", "policy")
+RFC3339 = re.compile(
+    r"^(\d{4}-\d\d-\d\d)[Tt](\d\d:\d\d:\d\d)(?:\.\d+)?([Zz]|[+-]\d\d:\d\d)$", re.ASCII
+)
+
+
+def strip_signature(text):
+    """Return the signed text if the file is an OpenPGP cleartext message."""
+    lines = text.splitlines()
+    try:
+        start = lines.index("-----BEGIN PGP SIGNED MESSAGE-----")
+        body = lines.index("", start) + 1
+        end = lines.index("-----BEGIN PGP SIGNATURE-----", body)
+    except ValueError:
+        return text
+    return "\n".join(l[2:] if l.startswith("- ") else l for l in lines[body:end])
+
+
+def parse(text):
+    """Return ([(name, value)], [line numbers that are not fields])."""
+    fields, bad = [], []
+    for number, line in enumerate(strip_signature(text.lstrip("\ufeff")).splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, colon, value = line.partition(":")
+        if not colon or not re.fullmatch(r"[!-9;-~]+", name) or not value.strip():
+            bad.append(number)
+            continue
+        fields.append((name.lower(), value.strip()))
+    return fields, bad
+
+
+def parse_time(value):
+    match = RFC3339.match(value)
+    if not match:
+        return None
+    day, time, zone = match.groups()
+    zone = "+00:00" if zone in "Zz" else zone
+    try:
+        return dt.datetime.fromisoformat(f"{day}T{time}{zone}")
+    except ValueError:
+        return None
+
+
+def days(seconds):
+    count = int(abs(seconds) // DAY)
+    return f"{count} day" if count == 1 else f"{count} days"
+
+
+def evaluate(text, now, levels=None, url=None):
+    """Return (results, remaining seconds or None); a result is (state, text)."""
+    fields, bad = parse(text)
+    values = {}
+    for name, value in fields:
+        values.setdefault(name, []).append(value)
+    results, remaining = [], None
+
+    contacts = values.get("contact", [])
+    if contacts:
+        results.append((OK, f"{len(contacts)} contact{'s' if len(contacts) > 1 else ''}"))
+    else:
+        results.append((CRIT, "Contact field is missing"))
+
+    expires = values.get("expires", [])
+    if not expires:
+        results.append((CRIT, "Expires field is missing"))
+    elif len(expires) == 1:
+        moment = parse_time(expires[0])
+        if moment is None:
+            results.append((CRIT, "Expires is not a valid RFC 3339 date"))
+        else:
+            remaining = (moment - now).total_seconds()
+            day = moment.date().isoformat()
+            if remaining <= 0:
+                results.append((CRIT, f"Expired {days(remaining)} ago, on {day}"))
+            else:
+                state = OK
+                if levels:
+                    state = CRIT if remaining < levels[1] else WARN if remaining < levels[0] else OK
+                results.append((state, f"Expires in {days(remaining)}, on {day}"))
+
+    for name in ONLY_ONCE:
+        if len(values.get(name, [])) > 1:
+            state = CRIT if name == "expires" else WARN
+            results.append((state, f"{name.capitalize()} appears more than once"))
+    for name in URI_FIELDS:
+        for value in values.get(name, []):
+            scheme = urllib.parse.urlsplit(value).scheme.lower()
+            if not scheme:
+                results.append((WARN, f"{name.capitalize()} is not a URI"))
+            elif scheme == "http":
+                results.append((WARN, f"{name.capitalize()} uses http instead of https"))
+    if url and values.get("canonical") and url not in values["canonical"]:
+        results.append((WARN, "Canonical does not list the checked address"))
+    if bad:
+        results.append((WARN, "Not a field: line " + ", ".join(map(str, bad[:5]))))
+    return results, remaining
+
+
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.URLError("redirect to an address without https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, timeout):
+    request = urllib.request.Request(url, headers={"User-Agent": "check_security_txt/1.0"})
+    with urllib.request.build_opener(HttpsOnly).open(request, timeout=timeout) as response:
+        body = response.read(MAX_BYTES + 1)
+        return body, response.headers.get_content_type(), response.geturl()
+
+
+def finish(results, remaining=None, levels=None):
+    # One line per result keeps the summary short; Checkmk shows the rest as details.
+    state = max((r[0] for r in results), key=SEVERITY.__getitem__)
+    line = ", ".join(text.replace("|", "/") + MARK[s] for s, text in results)
+    if remaining is not None:
+        warn, crit = (f"{levels[0]:.0f}:", f"{levels[1]:.0f}:") if levels else ("", "")
+        line += f" | security_txt_remaining={max(remaining, 0):.0f}s;{warn};{crit}"
+    print(line)
+    return state
+
+
+def main(argv=None, now=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, help="host name of the web site")
+    parser.add_argument("--port", type=int, default=443)
+    parser.add_argument("--timeout", type=float, default=10.0, help="seconds")
+    parser.add_argument("--expires", type=float, nargs=2, metavar=("WARN", "CRIT"),
+                        help="lower levels for the remaining time, in seconds")
+    parser.add_argument("--missing-state", type=int, choices=(0, 1, 2, 3), default=CRIT,
+                        help="state if the server answers 404 or 410")
+    args = parser.parse_args(argv)
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    url = f"https://{host}{'' if args.port == 443 else f':{args.port}'}{WELL_KNOWN}"
+    try:
+        body, content_type, final = fetch(url, args.timeout)
+    except urllib.error.HTTPError as error:
+        if error.code in (404, 410):
+            return finish([(args.missing_state, f"No security.txt at {url}")])
+        return finish([(CRIT, f"HTTP status {error.code} at {url}")])
+    except (OSError, ValueError) as error:
+        return finish([(CRIT, f"Cannot read {url}: {getattr(error, 'reason', error)}")])
+    if len(body) > MAX_BYTES:
+        return finish([(CRIT, "File is larger than 128 KiB")])
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return finish([(CRIT, "File is not valid UTF-8")])
+    results, remaining = evaluate(
+        text, now or dt.datetime.now(dt.timezone.utc), args.expires, url
+    )
+    if content_type != "text/plain":
+        results.append((WARN, f"Content type is {content_type}, not text/plain"))
+    if final != url:
+        results.append((OK, f"Redirected to {final}"))
+    return finish(results, remaining, args.expires)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

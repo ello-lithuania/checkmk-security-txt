@@ -1,0 +1,15 @@
+title: Web sites: security.txt (RFC 9116)
+agents: active
+catalog: app/web
+license: GPLv2
+distribution: https://github.com/ello-lithuania/checkmk-security-txt
+description:
+ This active check reads {/.well-known/security.txt} of a web site over HTTPS
+ and checks it against RFC 9116.
+
+ The service is {CRIT} if the file cannot be read, if the {Contact} or
+ {Expires} field is missing, or if the file has expired. It is {WARN} or
+ {CRIT} if the file expires within the configured time. Smaller faults, such
+ as a wrong content type or an address without https, are {WARN}.
+
+ The state for a missing file can be configured.
