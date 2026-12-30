@@ -7,7 +7,7 @@ It reads https://<host>/.well-known/security.txt and reports:
 
 The state for a missing file can be set in the rule. The remaining time is stored as a metric. Files with an OpenPGP cleartext signature are read, but the signature is not verified.
 
-Set it up under Setup > Services > HTTP, TCP, Email, ... > "Check security.txt of a web site". No agent and no extra Python modules are needed.
+Set it up under Setup > Services > HTTP, TCP, Email, ... > Networking > "Check security.txt of a web site". No agent and no extra Python modules are needed.
 
 Source and tests: https://github.com/ello-lithuania/checkmk-security-txt
 Written with the help of AI (Claude) and tested automatically on Checkmk 2.4 and 2.5.

@@ -28,7 +28,7 @@ mkp add security_txt-1.0.0.mkp
 mkp enable security_txt 1.0.0
 ```
 
-Then add a rule under **Setup > Services > HTTP, TCP, Email, ... > Check security.txt of a web site**.
+Then add a rule under **Setup > Services > HTTP, TCP, Email, ... > Networking > Check security.txt of a web site**.
 
 To try the check without Checkmk:
 

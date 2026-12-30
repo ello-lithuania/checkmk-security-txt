@@ -26,6 +26,7 @@ jobs:
             [ "$(docker inspect -f '{{.State.Health.Status}}' cmk)" = healthy ] && break; sleep 4
           done
           docker exec -u cmk cmk bash -lc 'bash /src/tests/in_site.sh'
+          docker exec cmk chmod -R a+rX /out
       - if: failure()
         run: docker logs --tail 40 cmk
       - uses: actions/upload-artifact@v4
