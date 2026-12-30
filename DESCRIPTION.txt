@@ -1,6 +1,6 @@
 Active check for the security.txt file (RFC 9116) of a web site.
 
-It reads https://<host>/.well-known/security.txt and reports:
+It reads https://HOST/.well-known/security.txt and reports:
 - CRIT if the file cannot be read, has expired, or lacks the Contact or Expires field
 - WARN or CRIT if the file expires soon (default: 30 and 7 days)
 - WARN for a wrong content type, addresses without https, repeated fields, broken lines or a Canonical field that does not list the checked address
